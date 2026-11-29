@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "ch.olivsoft.android.blindman"
     compileSdk = 37
+    compileSdkMinor = 2
     defaultConfig {
         applicationId = "ch.olivsoft.android.blindman"
         minSdk = 24

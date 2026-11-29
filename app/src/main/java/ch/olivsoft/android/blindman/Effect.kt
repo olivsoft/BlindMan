@@ -60,13 +60,12 @@ enum class Effect(
                 startAnimation(alphaAnimation)
             if (isHapticFeedbackEnabled && hapticFeedback >= 0)
                 performHapticFeedback(hapticFeedback)
-            if (isSoundEffectsEnabled)
-                makeSoundEffect()
+            makeSoundEffect(isSoundEffectsEnabled)
         }
     }
 
-    fun makeSoundEffect() {
-        if (soundID >= 0)
+    fun makeSoundEffect(soundEnabled: Boolean) {
+        if (soundEnabled && soundID >= 0)
             soundPool.play(soundID, 1.0f, 1.0f, 0, 0, 1.0f)
     }
 }

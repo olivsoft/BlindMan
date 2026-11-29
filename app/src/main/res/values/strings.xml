@@ -45,8 +45,7 @@
         \n\nVersion
     </string>
     <string name="title_midi" tools:ignore="MissingTranslation">Music Player</string>
-    <string name="text_midi" tools:ignore="MissingTranslation">Sorry,
-        but background music cannot be played on this device.</string>
+    <string name="text_midi" tools:ignore="MissingTranslation">Background music cannot be played on this device.</string>
 
     <string-array name="items_level">
         <item>Easy</item>

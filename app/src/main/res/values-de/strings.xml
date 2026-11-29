@@ -37,7 +37,7 @@
     </string>
     
     <string name="title_midi">Hintergrund-Musik</string>
-    <string name="text_midi">Leider kann auf diesem Gerät keine Hintergrundmusik gespielt werden.</string>
+    <string name="text_midi">Auf diesem Gerät kann keine Hintergrundmusik wiedergegeben werden.</string>
     
     <string-array name="items_level">
         <item >Einfach</item>

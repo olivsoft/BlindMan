@@ -36,8 +36,7 @@
         \n\nVersion
     </string>
     <string name="title_midi">Musique</string>
-    <string name="text_midi">Malheureusement, il n\'est pas possible de jouer de la musique
-        sur cet appareil.</string>
+    <string name="text_midi">Il n\'est pas possible de jouer de la musique sur cet appareil.</string>
     
     <string-array name="items_level">
         <item >Facile</item>

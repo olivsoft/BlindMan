@@ -227,13 +227,12 @@ fun BlindManGameField(
             }
             // Now, the real obstacles are created
             for (i in obsLine) {
-                obstacles.add(
-                    Obstacle(
-                        if (orientation) i else iLine,
-                        if (orientation) iLine else i,
-                        fieldUnit
-                    )
+                val o = Obstacle(
+                    if (orientation) i else iLine,
+                    if (orientation) iLine else i,
+                    fieldUnit
                 )
+                obstacles.add(o)
             }
         }
 
@@ -268,18 +267,16 @@ fun BlindManGameField(
                     haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
                 // This is ok because hits >= 1
                 if (lives !in 1..hits) {
-                    // Simple hit
+                    // Just another hit
                     coroutineScope.launch {
-                        if (bmViewModel.isSoundEffectsEnabled)
-                            Effect.HIT.makeSoundEffect()
+                        Effect.HIT.makeSoundEffect(bmViewModel.isSoundEffectsEnabled)
                     }
                 } else {
-                    // Crash
+                    // Game over
                     gameState = GameState.IDLE
                     setMessage(context, R.string.mess_over)
                     coroutineScope.launch {
-                        if (bmViewModel.isSoundEffectsEnabled)
-                            Effect.OVER.makeSoundEffect()
+                        Effect.OVER.makeSoundEffect(bmViewModel.isSoundEffectsEnabled)
                         if (bmViewModel.isHapticFeedbackEnabled)
                             haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
                         crashAlpha.run {
@@ -317,8 +314,7 @@ fun BlindManGameField(
             fillPlayer = true
             // Start goal animation (swap colors)
             swapJob = coroutineScope.launch {
-                if (bmViewModel.isSoundEffectsEnabled)
-                    Effect.GOAL.makeSoundEffect()
+                Effect.GOAL.makeSoundEffect(bmViewModel.isSoundEffectsEnabled)
                 // Even number please...
                 repeat(10) {
                     swapColors = !swapColors

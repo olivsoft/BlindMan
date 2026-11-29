@@ -33,7 +33,9 @@ class MusicPlayer(
     // Private variables
     private var player: ExoPlayer? = null
     private var position = 0L
-    private val repeat = if (looping) ExoPlayer.REPEAT_MODE_ONE else ExoPlayer.REPEAT_MODE_OFF
+    private val repeat =
+        if (looping) ExoPlayer.REPEAT_MODE_ONE
+        else ExoPlayer.REPEAT_MODE_OFF
     private val music = MediaItem.fromUri(
         context.resources.run {
             Uri.Builder()
@@ -85,7 +87,7 @@ class MusicPlayer(
     }
 
     fun pause() {
-        if (!musicEnabled || player == null || player?.playWhenReady == false)
+        if (!musicEnabled || player == null || !player!!.playWhenReady)
             return
         try {
             player!!.pause()
