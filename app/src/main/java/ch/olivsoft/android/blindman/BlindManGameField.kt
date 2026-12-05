@@ -1,6 +1,5 @@
 package ch.olivsoft.android.blindman
 
-import android.content.Context
 import android.util.Log
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
@@ -16,12 +15,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -29,7 +26,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.geometry.times
 import androidx.compose.ui.graphics.Color
@@ -46,9 +42,9 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -60,11 +56,10 @@ import androidx.compose.ui.unit.toOffset
 import androidx.compose.ui.unit.toRect
 import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.viewmodel.compose.viewModel
+import ch.olivsoft.android.blindman.BlindManViewModel.Companion.BACKGROUND_ALPHA
 import ch.olivsoft.android.blindman.BlindManViewModel.Companion.GameState
 import ch.olivsoft.android.blindman.BlindManViewModel.Companion.OBSTACLE_ROWS
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
 import kotlin.math.max
 import kotlin.math.sign
@@ -79,32 +74,36 @@ private const val LOG_TAG = "BlindManGameField"
 fun BlindManGameField(
     modifier: Modifier = Modifier
 ) {
-    // Simple variables
+    // Variables
     val random = Random.Default
-    val iMode = LocalInspectionMode.current
-    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val iMode = LocalInspectionMode.current
+
+    // String resources
+    val msgStart = stringResource(R.string.mess_start)
+    val msgHits = stringResource(R.string.mess_hits)
+    val msgOver = stringResource(R.string.mess_over)
+    val msgGoal = stringResource(R.string.mess_goal)
 
     // Painting
-    val obstacles = remember { mutableStateListOf<Obstacle>() }
-    var gameState by remember { mutableStateOf(GameState.IDLE) }
-    var hits by remember { mutableIntStateOf(0) }
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var fieldWidth by remember { mutableIntStateOf(0) }
     var fieldHeight by remember { mutableIntStateOf(0) }
     var fieldOffset by remember { mutableStateOf(Offset.Zero) }
     var fieldUnit by remember { mutableIntStateOf(0) }
-    var dragThresholdSquared by remember { mutableFloatStateOf(0f) }
-    var player by remember { mutableStateOf(IntRect.Zero) }
-    var goal by remember { mutableStateOf(IntRect.Zero) }
     var border by remember { mutableStateOf(IntRect.Zero) }
+    var player by remember { mutableStateOf(IntRect.Zero) }
+    val obstacles = remember { mutableStateListOf<Obstacle>() }
+    var goal by remember { mutableStateOf(IntRect.Zero) }
+    var gameState by remember { mutableStateOf(GameState.IDLE) }
+    var hits by remember { mutableIntStateOf(0) }
     var fillPlayer by remember { mutableStateOf(true) }
     var firstTap by remember { mutableStateOf(true) }
 
     // Animation states
     val crashAlpha = remember { Animatable(1f) }
+    var goalReached by remember { mutableStateOf(false) }
     var swapColors by remember { mutableStateOf(false) }
-    var swapJob: Job? by remember { mutableStateOf(null) }
-    val coroutineScope = rememberCoroutineScope()
 
     // View model
     val bmViewModel: BlindManViewModel = viewModel()
@@ -114,14 +113,16 @@ fun BlindManGameField(
     val lives by bmViewModel.livesData.observeAsState(bmViewModel.lives)
     val invalidateCounter by bmViewModel.invalidateCounterData.observeAsState(0)
 
-    // Colors
-    var fieldColor by remember { mutableIntStateOf(ColoredPart.FIELD.color) }
-    var playerColor by remember { mutableIntStateOf(ColoredPart.PLAYER.color) }
-    var goalColor by remember { mutableIntStateOf(ColoredPart.GOAL.color) }
-    var obstacleColor by remember { mutableIntStateOf(ColoredPart.OBSTACLE.color) }
+    // Derived states
+    val dragThresholdSquared = remember(fieldUnit) {
+        0.65f * 0.65f * fieldUnit * fieldUnit
+    }
 
-    // Canvas
-    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    // Colors
+    var fieldColor by remember { mutableStateOf(Color.Transparent) }
+    var playerColor by remember { mutableStateOf(Color.Transparent) }
+    var goalColor by remember { mutableStateOf(Color.Transparent) }
+    var obstacleColor by remember { mutableIntStateOf(0) }
 
     // New game trigger (not from view model)
     var newGameCounter by remember { mutableIntStateOf(0) }
@@ -132,39 +133,21 @@ fun BlindManGameField(
     // Key events
     val focusRequester = remember { FocusRequester() }
 
-    // Helpers for message text
-    fun setMessage(context: Context, id: Int) {
-        bmViewModel.messageText = context.resources.getString(id)
-    }
-
-    fun setHitsMessage(context: Context, goalReached: Boolean = false) {
-        var msg = context.resources.getString(R.string.mess_hits) + " $hits"
+    // Helper for message text
+    fun setHitsMessage(goalReached: Boolean = false) {
+        var msg = "$msgHits $hits"
         if (goalReached)
-            msg += ". " + context.resources.getString(R.string.mess_goal)
+            msg += ". $msgGoal"
         bmViewModel.messageText = msg
     }
 
     // Functions for field creation and game setup
     fun initField(): Boolean {
-        // Preview check
-        if (canvasSize == IntSize.Zero)
-            return false
-
-        // Check for allowed sizes
-        val safeSize = OBSTACLE_ROWS[size.coerceIn(1, OBSTACLE_ROWS.size) - 1]
-        fieldUnit = max(canvasSize.width, canvasSize.height) / (2 * safeSize + 7)
-        if (fieldUnit <= 0) {
-            Log.e("GameField", "Calculation error: field unit is 0")
-            return false
-        }
-        dragThresholdSquared = 0.65f * 0.65f * fieldUnit * fieldUnit
-
+        // Use the chosen number of obstacle rows for size calculations
+        val oRows = OBSTACLE_ROWS[size.coerceIn(1, OBSTACLE_ROWS.size) - 1]
+        fieldUnit = max(canvasSize.width, canvasSize.height) / (2 * oRows + 7)
         fieldWidth = canvasSize.width - canvasSize.width % fieldUnit
         fieldHeight = canvasSize.height - canvasSize.height % fieldUnit
-        if (fieldWidth * fieldHeight <= 0) {
-            Log.e("GameField", "Calculation error: field size is 0")
-            return false
-        }
         fieldOffset = Offset(
             (canvasSize.width - fieldWidth) / 2f,
             (canvasSize.height - fieldHeight) / 2f
@@ -182,20 +165,15 @@ fun BlindManGameField(
     }
 
     fun newGame(): Boolean {
-        // Stop animations if still running
-        coroutineScope.launch {
-            crashAlpha.snapTo(1f)
-            swapJob?.cancel()
-            swapColors = false
-        }
+        // Stop animations if still running, also by clearing hits.
+        goalReached = false
+        hits = 0
 
-        // New game: player goes (back) to initial position,
-        // hits are cleared, obstacles recreated.
+        // Put player (back) to initial position
         player = IntRect(
             fieldUnit, fieldUnit,
             2 * fieldUnit, 2 * fieldUnit
         )
-        hits = 0
 
         // Determine the orientation and count the available space for obstacles.
         // Last obstacle line is 5 units before goal-side end of canvas.
@@ -226,102 +204,51 @@ fun BlindManGameField(
                 if (random.nextFloat() >= 0.8) obsLine.add(widthAcross)
             }
             // Now, the real obstacles are created
-            for (i in obsLine) {
-                val o = Obstacle(
-                    if (orientation) i else iLine,
-                    if (orientation) iLine else i,
-                    fieldUnit
+            obsLine.forEach {
+                obstacles.add(
+                    Obstacle(
+                        if (orientation) it else iLine,
+                        if (orientation) iLine else it,
+                        fieldUnit
+                    )
                 )
-                obstacles.add(o)
             }
         }
 
         // Ready for the game!
         firstTap = true
         gameState = GameState.SHOW
-        setMessage(context, R.string.mess_start)
+        bmViewModel.messageText = msgStart
         Log.d(LOG_TAG, "New game ready")
         return true
     }
 
     // Move function
     fun makeMove(dx: Int, dy: Int) {
-        // Move a copy of the player
+        // Try to make the move with a copy of the player
         val pp = player.translate(
             dx * fieldUnit,
             dy * fieldUnit
         )
 
-        // Stop at border
+        // No move across the border
         if (!border.contains(pp.topLeft) || !border.contains(pp.bottomRight))
             return
 
-        // Check if an obstacle was hit and what that means
-        val oh = obstacles.find { it.overlaps(pp) }
-        oh?.apply {
+        // Check if an obstacle is in the way
+        obstacles.find { it.overlaps(pp) }?.apply {
             if (!isHit()) {
                 setHit()
                 hits++
-                setHitsMessage(context)
-                if (bmViewModel.isHapticFeedbackEnabled)
-                    haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                // This is ok because hits >= 1
-                if (lives !in 1..hits) {
-                    // Just another hit
-                    coroutineScope.launch {
-                        Effect.HIT.makeSoundEffect(bmViewModel.isSoundEffectsEnabled)
-                    }
-                } else {
-                    // Game over
-                    gameState = GameState.IDLE
-                    setMessage(context, R.string.mess_over)
-                    coroutineScope.launch {
-                        Effect.OVER.makeSoundEffect(bmViewModel.isSoundEffectsEnabled)
-                        if (bmViewModel.isHapticFeedbackEnabled)
-                            haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                        crashAlpha.run {
-                            val durationMs = 100
-                            animateTo(
-                                targetValue = 0.7f,
-                                animationSpec = repeatable(
-                                    // Odd number, return to 1f follows below
-                                    iterations = 5,
-                                    animation = tween(
-                                        durationMillis = durationMs
-                                    ),
-                                    repeatMode = RepeatMode.Reverse
-                                )
-                            )
-                            animateTo(
-                                targetValue = 1f,
-                                animationSpec = tween(
-                                    durationMillis = durationMs
-                                )
-                            )
-                        }
-                    }
-                }
             }
-            // No move after all
+            // No move here either
             return
         }
 
-        // Make move and if lucky reach the goal!
-        player = pp.copy()
-        if (player.overlaps(goal)) {
-            gameState = GameState.IDLE
-            setHitsMessage(context = context, true)
-            fillPlayer = true
-            // Start goal animation (swap colors)
-            swapJob = coroutineScope.launch {
-                Effect.GOAL.makeSoundEffect(bmViewModel.isSoundEffectsEnabled)
-                // Even number please...
-                repeat(10) {
-                    swapColors = !swapColors
-                    delay(50.milliseconds)
-                }
-            }
-        }
+        // Make the move with the real player
+        // and if lucky reach the goal!
+        player = pp
+        goalReached = player.overlaps(goal)
     }
 
     // Key events
@@ -362,10 +289,7 @@ fun BlindManGameField(
 
     // Full field and game setup for initial start and relevant changes
     LaunchedEffect(canvasSize, level, size) {
-        if (canvasSize == IntSize.Zero
-            || !initField()
-            || !newGame()
-        )
+        if (canvasSize == IntSize.Zero || !initField() || !newGame())
             Log.d(LOG_TAG, "Launch incomplete")
     }
 
@@ -377,21 +301,82 @@ fun BlindManGameField(
 
     // New game if lives reduced
     LaunchedEffect(lives) {
-        if (gameState == GameState.PLAY
-            && lives > 0
-            && hits >= lives
-        )
+        if (gameState == GameState.PLAY && lives > 0 && hits >= lives)
             newGame()
+    }
+
+    // Do something when an obstacle is hit
+    LaunchedEffect(hits) {
+        if (hits == 0) {
+            crashAlpha.snapTo(1f)
+            return@LaunchedEffect
+        }
+
+        // Hit and game over have the same haptic feedback
+        if (bmViewModel.isHapticFeedbackEnabled)
+            haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+
+        // This is ok because hits >= 1
+        if (lives !in 1..hits) {
+            // Just another hit
+            setHitsMessage()
+            Effect.HIT.makeSoundEffect(bmViewModel.isSoundEffectsEnabled)
+            return@LaunchedEffect
+        }
+
+        // Otherwise, game over!
+        gameState = GameState.IDLE
+        bmViewModel.messageText = msgOver
+        Effect.OVER.makeSoundEffect(bmViewModel.isSoundEffectsEnabled)
+        crashAlpha.run {
+            val durationMs = 100
+            animateTo(
+                targetValue = 0.7f,
+                animationSpec = repeatable(
+                    // Odd number, return to 1f follows below
+                    iterations = 5,
+                    animation = tween(durationMillis = durationMs),
+                    repeatMode = RepeatMode.Reverse
+                )
+            )
+            animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = durationMs)
+            )
+        }
+    }
+
+    // Cancellable LaunchedEffect for the goal animation
+    LaunchedEffect(goalReached) {
+        if (!goalReached)
+            return@LaunchedEffect
+
+        gameState = GameState.IDLE
+        setHitsMessage(true)
+        Effect.GOAL.makeSoundEffect(bmViewModel.isSoundEffectsEnabled)
+        fillPlayer = true
+
+        try {
+            val durationMs = 50.milliseconds
+            repeat(9) {
+                swapColors = !swapColors
+                // A running "delay" throws an exception
+                // when swapRunning is set to false
+                delay(durationMs)
+            }
+        } finally {
+            // Clean up when done
+            goalReached = false
+            swapColors = false
+        }
     }
 
     // Redraw if called for
     LaunchedEffect(invalidateCounter) {
-        if (invalidateCounter > 0) {
-            fieldColor = ColoredPart.FIELD.color
-            playerColor = ColoredPart.PLAYER.color
-            goalColor = ColoredPart.GOAL.color
-            obstacleColor = ColoredPart.OBSTACLE.color
-        }
+        fieldColor = Color(ColoredPart.FIELD.color)
+        playerColor = Color(ColoredPart.PLAYER.color)
+        goalColor = Color(ColoredPart.GOAL.color)
+        obstacleColor = ColoredPart.OBSTACLE.color
     }
 
     // Request focus for key events
@@ -426,9 +411,10 @@ fun BlindManGameField(
                                 if (firstTap) {
                                     firstTap = false
                                     obstacles.forEach { it.setHidden() }
-                                    setHitsMessage(context)
-                                } else
+                                    setHitsMessage()
+                                } else {
                                     fillPlayer = false
+                                }
                             }
                         }
                     },
@@ -479,22 +465,18 @@ fun BlindManGameField(
 
         translate(fieldOffset.x, fieldOffset.y) {
             val alpha = crashAlpha.value
-            val backgroundAlpha =
-                BlindManViewModel.BACKGROUND_ALPHA[background] / 256f
-            val fieldColorCurrent = Color(fieldColor)
-            val playerColorCurrent = Color(playerColor)
-            val goalColorCurrent = Color(goalColor)
+            val bgAlpha = alpha * BACKGROUND_ALPHA[background] / 256f
 
             // Field
             val b = border.toRect()
             drawRect(
-                color = fieldColorCurrent,
-                alpha = backgroundAlpha * alpha,
+                color = fieldColor,
+                alpha = bgAlpha,
                 size = b.size,
                 topLeft = b.topLeft
             )
             drawRect(
-                color = fieldColorCurrent,
+                color = fieldColor,
                 alpha = alpha,
                 style = Stroke(width = 0.5f * fieldUnit),
                 size = b.size,
@@ -504,9 +486,7 @@ fun BlindManGameField(
             // Goal
             val g = goal.toRect()
             drawRoundRect(
-                color =
-                    if (swapColors) playerColorCurrent
-                    else goalColorCurrent,
+                color = if (swapColors) playerColor else goalColor,
                 alpha = alpha,
                 size = g.size,
                 topLeft = g.topLeft,
@@ -523,12 +503,9 @@ fun BlindManGameField(
             }
 
             // Player
-            val p = player.toRect()
-            val color =
-                if (swapColors) goalColorCurrent
-                else playerColorCurrent
             val dr = if (fillPlayer) 0f else 0.1f * fieldUnit
-            val pSize = fieldUnit - 2 * dr
+            val p = player.toRect().inflate(-dr)
+            val color = if (swapColors) goalColor else playerColor
             val style = if (fillPlayer) Fill else Stroke(2 * dr)
             if (lives == 0 || hits == 0) {
                 drawCircle(
@@ -536,19 +513,17 @@ fun BlindManGameField(
                     alpha = alpha,
                     style = style,
                     center = p.center,
-                    radius = pSize / 2
+                    radius = p.width / 2
                 )
             } else {
                 // Division is safe here because lives != 0
                 val sweepAngle = 360 - 360f / lives * hits
-                val topLeft = p.topLeft + Offset(dr, dr)
-                val size = Size(pSize, pSize)
                 drawArc(
                     color = color,
                     alpha = alpha,
                     style = style,
-                    topLeft = topLeft,
-                    size = size,
+                    size = p.size,
+                    topLeft = p.topLeft,
                     startAngle = 0f,
                     sweepAngle = sweepAngle,
                     useCenter = true
