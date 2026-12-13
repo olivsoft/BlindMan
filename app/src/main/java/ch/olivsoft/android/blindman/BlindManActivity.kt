@@ -96,20 +96,21 @@ class BlindManActivity : AppCompatActivity(), MenuProvider {
 
         // Saved preference values (or initially their default values)
         // are loaded here and saved again in onPause
-        val p = getPreferences(MODE_PRIVATE)
-        with(bmViewModel) {
-            level = p.getInt(PREF_LEVEL, level)
-            size = p.getInt(PREF_SIZE, size)
-            background = p.getInt(PREF_BACKGROUND, background)
-            lives = p.getInt(PREF_LIVES, lives)
-            isHapticFeedbackEnabled = p.getBoolean(PREF_HAPTICS, true)
-            isSoundEffectsEnabled = p.getBoolean(PREF_SOUND, true)
-            isMusicEnabled = p.getBoolean(PREF_MUSIC, isMusicEnabled)
-            isMusicEnabledData.observe(this@BlindManActivity) {
-                mPlayer.musicEnabled = it
+        val p = getPreferences(MODE_PRIVATE).apply {
+            with(bmViewModel) {
+                level = getInt(PREF_LEVEL, level)
+                size = getInt(PREF_SIZE, size)
+                background = getInt(PREF_BACKGROUND, background)
+                lives = getInt(PREF_LIVES, lives)
+                isHapticFeedbackEnabled = getBoolean(PREF_HAPTICS, true)
+                isSoundEffectsEnabled = getBoolean(PREF_SOUND, true)
+                isMusicEnabled = getBoolean(PREF_MUSIC, isMusicEnabled)
+                isMusicEnabledData.observe(this@BlindManActivity) {
+                    mPlayer.musicEnabled = it
+                }
             }
+            ColoredPart.getColors(this, PREF_COL_)
         }
-        ColoredPart.getAllFromPreferences(p, PREF_COL_)
         // Show the help dialog at the first run only
         val showHelp = p.getBoolean(PREF_FIRST, true).also {
             if (it) p.edit { putBoolean(PREF_FIRST, false) }
@@ -175,7 +176,7 @@ class BlindManActivity : AppCompatActivity(), MenuProvider {
                 putBoolean(PREF_SOUND, isSoundEffectsEnabled)
                 putBoolean(PREF_MUSIC, isMusicEnabled)
             }
-            ColoredPart.putAllToPreferences(this, PREF_COL_)
+            ColoredPart.putColors(this, PREF_COL_)
         }
     }
 

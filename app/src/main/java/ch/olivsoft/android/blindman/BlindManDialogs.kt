@@ -363,10 +363,10 @@ fun BlindManDialogs() {
             val cp = ColoredPart.entries[activeDialogId]
             ColorPickerDialog(
                 title = stringArrayResource(R.array.items_colors)[activeDialogId],
-                currentColor = cp.sRGBColor,
+                currentColor = cp.color64,
                 onColorSelected = {
                     closeDialog.invoke()
-                    cp.color = it.toArgb()
+                    cp.color64 = it
                     bmViewModel.invalidateCounter++
                 },
                 onDismiss = closeDialog

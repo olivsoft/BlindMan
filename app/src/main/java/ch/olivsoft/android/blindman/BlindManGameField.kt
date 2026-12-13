@@ -375,9 +375,9 @@ fun BlindManGameField(
 
     // Handle colors at start and when changed
     LaunchedEffect(invalidateCounter) {
-        fieldColor = ColoredPart.FIELD.sRGBColor
-        playerColor = ColoredPart.PLAYER.sRGBColor
-        goalColor = ColoredPart.GOAL.sRGBColor
+        fieldColor = ColoredPart.FIELD.color64
+        playerColor = ColoredPart.PLAYER.color64
+        goalColor = ColoredPart.GOAL.color64
         obstacleColor = ColoredPart.OBSTACLE.color
     }
 
