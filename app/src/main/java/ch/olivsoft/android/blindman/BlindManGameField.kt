@@ -21,7 +21,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -31,7 +30,7 @@ import androidx.compose.ui.geometry.times
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
@@ -62,6 +61,7 @@ import ch.olivsoft.android.blindman.BlindManViewModel.Companion.OBSTACLE_ROWS
 import kotlinx.coroutines.delay
 import kotlin.math.absoluteValue
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sign
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
@@ -84,6 +84,7 @@ fun BlindManGameField(
     val msgHits = stringResource(R.string.mess_hits)
     val msgOver = stringResource(R.string.mess_over)
     val msgGoal = stringResource(R.string.mess_goal)
+    val msgError = stringResource(R.string.mess_error)
 
     // Painting
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
@@ -98,7 +99,7 @@ fun BlindManGameField(
     var gameState by remember { mutableStateOf(GameState.IDLE) }
     var hits by remember { mutableIntStateOf(0) }
     var fillPlayer by remember { mutableStateOf(true) }
-    var firstTap by remember { mutableStateOf(true) }
+    var firstTap by remember { mutableStateOf(false) }
 
     // Animation states
     val crashAlpha = remember { Animatable(1f) }
@@ -107,15 +108,21 @@ fun BlindManGameField(
 
     // View model
     val bmViewModel: BlindManViewModel = viewModel()
-    val size by bmViewModel.sizeData.observeAsState(bmViewModel.size)
-    val level by bmViewModel.levelData.observeAsState(bmViewModel.level)
-    val background by bmViewModel.backgroundData.observeAsState(bmViewModel.background)
-    val lives by bmViewModel.livesData.observeAsState(bmViewModel.lives)
+    val size by bmViewModel.run { sizeData.observeAsState(size) }
+    val level by bmViewModel.run { levelData.observeAsState(level) }
+    val background by bmViewModel.run { backgroundData.observeAsState(background) }
+    val lives by bmViewModel.run { livesData.observeAsState(lives) }
     val invalidateCounter by bmViewModel.invalidateCounterData.observeAsState(0)
 
     // Derived states
     val dragThresholdSquared = remember(fieldUnit) {
         0.65f * 0.65f * fieldUnit * fieldUnit
+    }
+    val backgroundAlpha = remember(background) {
+        BACKGROUND_ALPHA[background] / 256f
+    }
+    val canvasReady = remember(canvasSize) {
+        canvasSize.width > 0 && canvasSize.height > 0
     }
 
     // Colors
@@ -124,8 +131,9 @@ fun BlindManGameField(
     var goalColor by remember { mutableStateOf(Color.Transparent) }
     var obstacleColor by remember { mutableIntStateOf(0) }
 
-    // New game trigger (not from view model)
+    // New game trigger (not from view model) and flag
     var newGameCounter by remember { mutableIntStateOf(0) }
+    var gameReady by remember { mutableStateOf(false) }
 
     // Text in preview mode
     val textMeasurer = rememberTextMeasurer()
@@ -134,37 +142,15 @@ fun BlindManGameField(
     val focusRequester = remember { FocusRequester() }
 
     // Helper for message text
-    fun setHitsMessage(goalReached: Boolean = false) {
+    fun setHitsMessage() {
         var msg = "$msgHits $hits"
         if (goalReached)
             msg += ". $msgGoal"
         bmViewModel.messageText = msg
     }
 
-    // Functions for field creation and game setup
-    fun initField(): Boolean {
-        // Use the chosen number of obstacle rows for size calculations
-        val oRows = OBSTACLE_ROWS[size.coerceIn(1, OBSTACLE_ROWS.size) - 1]
-        fieldUnit = max(canvasSize.width, canvasSize.height) / (2 * oRows + 7)
-        fieldWidth = canvasSize.width - canvasSize.width % fieldUnit
-        fieldHeight = canvasSize.height - canvasSize.height % fieldUnit
-        fieldOffset = Offset(
-            (canvasSize.width - fieldWidth) / 2f,
-            (canvasSize.height - fieldHeight) / 2f
-        )
-
-        border = IntRect(0, 0, fieldWidth, fieldHeight)
-            .deflate(fieldUnit / 2)
-        goal = IntRect(
-            fieldWidth - 3 * fieldUnit, fieldHeight - 3 * fieldUnit,
-            fieldWidth - fieldUnit, fieldHeight - fieldUnit
-        )
-
-        Log.d(LOG_TAG, "Field initialized")
-        return true
-    }
-
-    fun newGame(): Boolean {
+    // New game setup
+    fun newGame() {
         // Stop animations if still running, also by clearing hits.
         goalReached = false
         hits = 0
@@ -178,12 +164,13 @@ fun BlindManGameField(
         // Determine the orientation and count the available space for obstacles.
         // Last obstacle line is 5 units before goal-side end of canvas.
         // Across fieldWidth reserves 1 unit for each border.
-        val orientation = (fieldHeight > fieldWidth)
-        val lastAcross = (if (orientation) fieldHeight else fieldWidth) / fieldUnit - 5
-        val widthAcross = (if (orientation) fieldWidth else fieldHeight) / fieldUnit - 2
+        val portrait = (fieldHeight > fieldWidth)
+        val lastAcross = max(fieldHeight, fieldWidth) / fieldUnit - 5
+        val widthAcross = min(fieldWidth, fieldHeight) / fieldUnit - 2
         if (widthAcross < 1 || lastAcross <= 3) {
             Log.e("GameField", "Calculation error: Obstacles have no space")
-            return false
+            bmViewModel.messageText = msgError
+            return
         }
 
         // The number of obstacles per line is based on the level.
@@ -205,13 +192,9 @@ fun BlindManGameField(
             }
             // Now, the real obstacles are created
             obsLine.forEach {
-                obstacles.add(
-                    Obstacle(
-                        if (orientation) it else iLine,
-                        if (orientation) iLine else it,
-                        fieldUnit
-                    )
-                )
+                val ix = if (portrait) it else iLine
+                val iy = if (portrait) iLine else it
+                obstacles.add(Obstacle(ix, iy, fieldUnit))
             }
         }
 
@@ -219,8 +202,8 @@ fun BlindManGameField(
         firstTap = true
         gameState = GameState.SHOW
         bmViewModel.messageText = msgStart
+        gameReady = true
         Log.d(LOG_TAG, "New game ready")
-        return true
     }
 
     // Move function
@@ -287,19 +270,38 @@ fun BlindManGameField(
         return true
     }
 
-    // Full field and game setup for initial start and relevant changes
-    LaunchedEffect(canvasSize, level, size) {
-        if (canvasSize == IntSize.Zero || !initField() || !newGame())
-            Log.d(LOG_TAG, "Launch incomplete")
+    // Field setup at initial start and after size changes
+    LaunchedEffect(canvasSize, size) {
+        if (!canvasReady)
+            return@LaunchedEffect
+
+        // Use the chosen number of obstacle rows for size calculations
+        val oRows = OBSTACLE_ROWS[size.coerceIn(1, OBSTACLE_ROWS.size) - 1]
+        fieldUnit = max(canvasSize.width, canvasSize.height) / (2 * oRows + 7)
+        fieldWidth = canvasSize.width - canvasSize.width % fieldUnit
+        fieldHeight = canvasSize.height - canvasSize.height % fieldUnit
+        fieldOffset = Offset(
+            (canvasSize.width - fieldWidth) / 2f,
+            (canvasSize.height - fieldHeight) / 2f
+        )
+
+        border = IntRect(0, 0, fieldWidth, fieldHeight)
+            .deflate(fieldUnit / 2)
+        goal = IntRect(
+            fieldWidth - 3 * fieldUnit, fieldHeight - 3 * fieldUnit,
+            fieldWidth - fieldUnit, fieldHeight - fieldUnit
+        )
+
+        // Ready to start the game
+        newGameCounter++
     }
 
-    // New game if asked for
-    LaunchedEffect(newGameCounter) {
+    // New game triggers
+    LaunchedEffect(newGameCounter, level) {
         if (newGameCounter > 0)
             newGame()
     }
 
-    // New game if lives reduced
     LaunchedEffect(lives) {
         if (gameState == GameState.PLAY && lives > 0 && hits >= lives)
             newGame()
@@ -329,7 +331,7 @@ fun BlindManGameField(
         bmViewModel.messageText = msgOver
         Effect.OVER.makeSoundEffect(bmViewModel.isSoundEffectsEnabled)
         crashAlpha.run {
-            val durationMs = 100
+            val durationMs = 50
             animateTo(
                 targetValue = 0.7f,
                 animationSpec = repeatable(
@@ -352,7 +354,7 @@ fun BlindManGameField(
             return@LaunchedEffect
 
         gameState = GameState.IDLE
-        setHitsMessage(true)
+        setHitsMessage()
         Effect.GOAL.makeSoundEffect(bmViewModel.isSoundEffectsEnabled)
         fillPlayer = true
 
@@ -361,7 +363,7 @@ fun BlindManGameField(
             repeat(9) {
                 swapColors = !swapColors
                 // A running "delay" throws an exception
-                // when swapRunning is set to false
+                // when goalReached is set to false
                 delay(durationMs)
             }
         } finally {
@@ -371,11 +373,11 @@ fun BlindManGameField(
         }
     }
 
-    // Redraw if called for
+    // Handle colors at start and when changed
     LaunchedEffect(invalidateCounter) {
-        fieldColor = Color(ColoredPart.FIELD.color)
-        playerColor = Color(ColoredPart.PLAYER.color)
-        goalColor = Color(ColoredPart.GOAL.color)
+        fieldColor = ColoredPart.FIELD.sRGBColor
+        playerColor = ColoredPart.PLAYER.sRGBColor
+        goalColor = ColoredPart.GOAL.sRGBColor
         obstacleColor = ColoredPart.OBSTACLE.color
     }
 
@@ -387,19 +389,16 @@ fun BlindManGameField(
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .onSizeChanged {
-                if (it != IntSize.Zero) {
-                    Log.d(LOG_TAG, "Canvas size: $it")
-                    canvasSize = it
-                }
-            }
-            .clipToBounds()
+            .onSizeChanged { canvasSize = it }
             .focusRequester(focusRequester)
             .focusable()
-            .onKeyEvent {
-                Log.d(LOG_TAG, "${it.key} / ${it.type}")
-                handleKey(it)
-            }
+            .onKeyEvent { handleKey(it) }
+            .graphicsLayer(
+                alpha = crashAlpha.value,
+                clip = true,
+                translationX = fieldOffset.x,
+                translationY = fieldOffset.y
+            )
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {
@@ -460,101 +459,92 @@ fun BlindManGameField(
             }
     ) {
         // onDraw
-        if (canvasSize == IntSize.Zero || fieldUnit <= 0)
+        if (!gameReady)
             return@Canvas
 
-        translate(fieldOffset.x, fieldOffset.y) {
-            val alpha = crashAlpha.value
-            val bgAlpha = alpha * BACKGROUND_ALPHA[background] / 256f
+        // Field
+        val b = border.toRect()
+        drawRect(
+            color = fieldColor,
+            alpha = backgroundAlpha,
+            size = b.size,
+            topLeft = b.topLeft
+        )
+        drawRect(
+            color = fieldColor,
+            style = Stroke(width = 0.5f * fieldUnit),
+            size = b.size,
+            topLeft = b.topLeft
+        )
 
-            // Field
-            val b = border.toRect()
+        // Goal
+        val g = goal.toRect()
+        drawRoundRect(
+            color = if (swapColors) playerColor else goalColor,
+            size = g.size,
+            topLeft = g.topLeft,
+            cornerRadius = CornerRadius(0.075f * g.width)
+        )
+
+        // Obstacles
+        for (o in obstacles) {
+            when (gameState) {
+                GameState.SHOW, GameState.HINT -> o.setVisible()
+                GameState.PLAY, GameState.IDLE -> o.setVisibleIfHit()
+            }
+            o.draw(drawContext.canvas.nativeCanvas, obstacleColor)
+        }
+
+        // Player
+        val dr = if (fillPlayer) 0f else 0.1f * fieldUnit
+        val p = player.toRect().inflate(-dr)
+        val color = if (swapColors) goalColor else playerColor
+        val style = if (fillPlayer) Fill else Stroke(2 * dr)
+        if (lives == 0 || hits == 0) {
+            drawCircle(
+                color = color,
+                style = style,
+                center = p.center,
+                radius = p.width / 2
+            )
+        } else {
+            // Division is safe here because lives != 0
+            val sweepAngle = 360 - 360f / lives * hits
+            drawArc(
+                color = color,
+                style = style,
+                size = p.size,
+                topLeft = p.topLeft,
+                startAngle = 0f,
+                sweepAngle = sweepAngle,
+                useCenter = true
+            )
+        }
+
+        // Inspection...
+        if (iMode) {
+            val text = buildString {
+                appendLine("Field: $canvasSize")
+                appendLine("Obstacles: ${obstacles.size}")
+                append("Field unit: $fieldUnit")
+            }
+            val textStyle = TextStyle(
+                fontSize = fieldUnit.toSp(),
+                color = Color.Black
+            )
+            val textLayoutResult = textMeasurer.measure(text, textStyle)
+            val backgroundSize = 1.1f * textLayoutResult.size.toSize()
+            // NOTE: "center" does not change with translate!
+            val c = center - fieldOffset
             drawRect(
-                color = fieldColor,
-                alpha = bgAlpha,
-                size = b.size,
-                topLeft = b.topLeft
+                size = backgroundSize,
+                color = Color.White,
+                topLeft = c - backgroundSize.center
             )
-            drawRect(
-                color = fieldColor,
-                alpha = alpha,
-                style = Stroke(width = 0.5f * fieldUnit),
-                size = b.size,
-                topLeft = b.topLeft
+            drawText(
+                textLayoutResult = textLayoutResult,
+                topLeft = c - textLayoutResult.size.center.toOffset()
             )
-
-            // Goal
-            val g = goal.toRect()
-            drawRoundRect(
-                color = if (swapColors) playerColor else goalColor,
-                alpha = alpha,
-                size = g.size,
-                topLeft = g.topLeft,
-                cornerRadius = CornerRadius(0.075f * g.width)
-            )
-
-            // Obstacles
-            for (o in obstacles) {
-                when (gameState) {
-                    GameState.SHOW, GameState.HINT -> o.setVisible()
-                    GameState.PLAY, GameState.IDLE -> o.setVisibleIfHit()
-                }
-                o.draw(drawContext.canvas.nativeCanvas, obstacleColor)
-            }
-
-            // Player
-            val dr = if (fillPlayer) 0f else 0.1f * fieldUnit
-            val p = player.toRect().inflate(-dr)
-            val color = if (swapColors) goalColor else playerColor
-            val style = if (fillPlayer) Fill else Stroke(2 * dr)
-            if (lives == 0 || hits == 0) {
-                drawCircle(
-                    color = color,
-                    alpha = alpha,
-                    style = style,
-                    center = p.center,
-                    radius = p.width / 2
-                )
-            } else {
-                // Division is safe here because lives != 0
-                val sweepAngle = 360 - 360f / lives * hits
-                drawArc(
-                    color = color,
-                    alpha = alpha,
-                    style = style,
-                    size = p.size,
-                    topLeft = p.topLeft,
-                    startAngle = 0f,
-                    sweepAngle = sweepAngle,
-                    useCenter = true
-                )
-            }
-
-            // Inspection...
-            if (iMode) {
-                val text = buildString {
-                    appendLine("Field: $canvasSize")
-                    appendLine("Obstacles: ${obstacles.size}")
-                    append("Field unit: $fieldUnit")
-                }
-                val textStyle = TextStyle(
-                    fontSize = fieldUnit.toSp(),
-                    color = Color.Black
-                )
-                val textLayoutResult = textMeasurer.measure(text, textStyle)
-                val backgroundSize = 1.1f * textLayoutResult.size.toSize()
-                // NOTE: "center" does not change with translate!
-                val c = center - fieldOffset
-                drawRect(
-                    size = backgroundSize,
-                    color = Color.White,
-                    topLeft = c - backgroundSize.center
-                )
-                drawText(
-                    textLayoutResult = textLayoutResult,
-                    topLeft = c - textLayoutResult.size.center.toOffset()
-                )
-            }
         }
     }
 }

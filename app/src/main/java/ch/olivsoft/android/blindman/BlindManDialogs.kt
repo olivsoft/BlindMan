@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +33,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import ch.olivsoft.android.blindman.BlindManViewModel.Companion.ALLOWED_LIVES
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
@@ -119,8 +120,8 @@ private fun OKDialog(
 private fun ListSelectionDialog(
     title: String = "List Dialog Title",
     buttonText: String = stringResource(android.R.string.cancel),
-    options: List<String>,
-    onOptionSelected: (String) -> Unit,
+    options: Array<String>,
+    onOptionSelected: (Int) -> Unit,
     onDismiss: () -> Unit = {}
 ) {
     AlertDialog(
@@ -134,11 +135,11 @@ private fun ListSelectionDialog(
         onDismissRequest = onDismiss,
         text = {
             LazyColumn {
-                items(options) {
+                itemsIndexed(options) { index, item ->
                     ListText(
-                        text = it,
+                        text = item,
                         modifier = Modifier
-                            .clickable { onOptionSelected(it) }
+                            .clickable { onOptionSelected(index) }
                             .fillMaxWidth(fillFraction)
                             .padding(stdPadding)
                     )
@@ -152,12 +153,12 @@ private fun ListSelectionDialog(
 private fun RadioSelectionDialog(
     title: String = "Radio Dialog Title",
     buttonText: String = stringResource(android.R.string.cancel),
-    options: List<String>,
-    selectedOption: String,
-    onOptionSelected: (String) -> Unit,
+    options: Array<String>,
+    selectedOption: Int,
+    onOptionSelected: (Int) -> Unit,
     onDismiss: () -> Unit = {}
 ) {
-    var radioSelection by remember { mutableStateOf(selectedOption) }
+    var radioSelection by remember { mutableIntStateOf(selectedOption) }
     val coroutineScope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -170,27 +171,27 @@ private fun RadioSelectionDialog(
         },
         text = {
             LazyColumn {
-                items(options) {
+                itemsIndexed(options) { index, item ->
                     Row(
                         modifier = Modifier
                             .selectable(
-                                selected = (it == radioSelection),
+                                selected = (index == radioSelection),
                                 onClick = {
-                                    radioSelection = it
+                                    radioSelection = index
                                     coroutineScope.launch {
                                         delay(200.milliseconds)
-                                        onOptionSelected(it)
+                                        onOptionSelected(index)
                                     }
                                 }
                             ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         RadioButton(
-                            selected = (it == radioSelection),
+                            selected = (index == radioSelection),
                             onClick = null // Handled via Row
                         )
                         ListText(
-                            text = it,
+                            text = item,
                             modifier = Modifier
                                 .fillMaxWidth(fillFraction)
                                 .padding(stdPadding)
@@ -206,9 +207,9 @@ private fun RadioSelectionDialog(
 private fun MultiChoiceDialog(
     title: String = "Multi Choice Dialog",
     buttonText: String = stringResource(R.string.title_close),
-    options: List<String>,
-    selectedOptions: List<String> = options,
-    onOptionChanged: (String, Boolean) -> Unit,
+    options: Array<String>,
+    selectedOptions: Iterable<Int>,
+    onOptionChanged: (Int, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     var selOptions by remember { mutableStateOf(selectedOptions) }
@@ -223,17 +224,16 @@ private fun MultiChoiceDialog(
         },
         text = {
             LazyColumn {
-                items(options) {
-                    val isSelected = selOptions.contains(it)
+                itemsIndexed(options) { index, item ->
+                    val isSelected = selOptions.contains(index)
                     Row(
                         modifier = Modifier
                             .selectable(
                                 selected = isSelected,
                                 onClick = {
-                                    selOptions =
-                                        if (isSelected) selOptions - it
-                                        else selOptions + it
-                                    onOptionChanged(it, !isSelected)
+                                    if (isSelected) selOptions -= index
+                                    else selOptions += index
+                                    onOptionChanged(index, !isSelected)
                                 }
                             ),
                         verticalAlignment = Alignment.CenterVertically
@@ -243,7 +243,7 @@ private fun MultiChoiceDialog(
                             onCheckedChange = null // Handled via Row
                         )
                         ListText(
-                            text = it,
+                            text = item,
                             modifier = Modifier
                                 .fillMaxWidth(fillFraction)
                                 .padding(stdPadding)
@@ -295,73 +295,64 @@ fun BlindManDialogs() {
         // Somewhat redundant
         -1 -> {}
 
-        R.id.level -> {
-            val options = stringArrayResource(R.array.items_level).toList()
+        R.id.level -> with(bmViewModel) {
             RadioSelectionDialog(
                 title = stringResource(R.string.title_level),
-                options = options,
-                selectedOption = options[bmViewModel.level - 1],
+                options = stringArrayResource(R.array.items_level),
+                selectedOption = level - 1,
                 onOptionSelected = {
                     closeDialog.invoke()
-                    bmViewModel.level = options.indexOf(it) + 1
+                    level = it + 1
                 },
                 onDismiss = closeDialog
             )
         }
 
-        R.id.size -> {
-            val options = stringArrayResource(R.array.items_size).toList()
+        R.id.size -> with(bmViewModel) {
             RadioSelectionDialog(
                 title = stringResource(R.string.title_size),
-                options = options,
-                selectedOption = options[bmViewModel.size - 1],
+                options = stringArrayResource(R.array.items_size),
+                selectedOption = size - 1,
                 onOptionSelected = {
                     closeDialog.invoke()
-                    bmViewModel.size = options.indexOf(it) + 1
+                    size = it + 1
                 },
                 onDismiss = closeDialog
             )
         }
 
-        R.id.lives -> {
-            val inf = "∞"
+        R.id.lives -> with(bmViewModel) {
             fun toOption(i: Int): String {
                 return when (i) {
-                    0 -> inf
+                    0 -> "∞"
                     in 1..9 -> " $i"
                     else -> i.toString()
                 }
             }
-
-            val options = BlindManViewModel.ALLOWED_LIVES.map { toOption(it) }
             RadioSelectionDialog(
                 title = stringResource(R.string.title_lives),
-                options = options,
-                selectedOption = toOption(bmViewModel.lives),
+                options = ALLOWED_LIVES.map { toOption(it) }.toTypedArray(),
+                selectedOption = ALLOWED_LIVES.indexOf(lives),
                 onOptionSelected = {
                     closeDialog.invoke()
-                    bmViewModel.lives =
-                        if (it == inf) 0
-                        else it.trim().toInt()
+                    lives = ALLOWED_LIVES[it]
                 },
                 onDismiss = closeDialog
             )
         }
 
         R.id.colors -> {
-            val options = stringArrayResource(R.array.items_colors).toList()
             ListSelectionDialog(
                 title = stringResource(R.string.title_colors),
                 buttonText = stringResource(R.string.title_close),
-                options = options,
+                options = stringArrayResource(R.array.items_colors),
                 onOptionSelected = {
-                    val pos = options.indexOf(it)
-                    if (pos == ColoredPart.entries.size) {
+                    if (it == ColoredPart.entries.size) {
                         closeDialog.invoke()
                         ColoredPart.resetAll()
                         bmViewModel.invalidateCounter++
                     } else {
-                        activeDialogId = pos
+                        activeDialogId = it
                     }
                 },
                 onDismiss = closeDialog
@@ -372,7 +363,7 @@ fun BlindManDialogs() {
             val cp = ColoredPart.entries[activeDialogId]
             ColorPickerDialog(
                 title = stringArrayResource(R.array.items_colors)[activeDialogId],
-                currentColor = Color(cp.color),
+                currentColor = cp.sRGBColor,
                 onColorSelected = {
                     closeDialog.invoke()
                     cp.color = it.toArgb()
@@ -382,37 +373,35 @@ fun BlindManDialogs() {
             )
         }
 
-        R.id.background -> {
-            val options = stringArrayResource(R.array.items_background).toList()
+        R.id.background -> with(bmViewModel) {
             RadioSelectionDialog(
                 title = stringResource(R.string.title_background),
-                options = options,
-                selectedOption = options[bmViewModel.background],
+                options = stringArrayResource(R.array.items_background),
+                selectedOption = background,
                 onOptionSelected = {
                     closeDialog.invoke()
-                    bmViewModel.background = options.indexOf(it)
+                    background = it
                 },
                 onDismiss = closeDialog
             )
         }
 
-        R.id.sound -> {
-            val options = stringArrayResource(R.array.items_effects).toList()
-            val selectedOptions = mutableListOf<String>().apply {
-                if (bmViewModel.isHapticFeedbackEnabled) add(options[0])
-                if (bmViewModel.isSoundEffectsEnabled) add(options[1])
-                if (bmViewModel.isMusicEnabled) add(options[2])
-            }
+        R.id.sound -> with(bmViewModel) {
+            val selectedOptions = booleanArrayOf(
+                isHapticFeedbackEnabled,
+                isSoundEffectsEnabled,
+                isMusicEnabled
+            ).withIndex().filter { it.value }.map { it.index }
             MultiChoiceDialog(
                 title = stringResource(R.string.title_sound),
                 buttonText = stringResource(R.string.title_close),
-                options = options,
+                options = stringArrayResource(R.array.items_effects),
                 selectedOptions = selectedOptions,
                 onOptionChanged = { option, selected ->
                     when (option) {
-                        options[0] -> bmViewModel.isHapticFeedbackEnabled = selected
-                        options[1] -> bmViewModel.isSoundEffectsEnabled = selected
-                        options[2] -> bmViewModel.isMusicEnabled = selected
+                        0 -> isHapticFeedbackEnabled = selected
+                        1 -> isSoundEffectsEnabled = selected
+                        2 -> isMusicEnabled = selected
                     }
                 },
                 onDismiss = closeDialog

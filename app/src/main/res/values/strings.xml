@@ -27,6 +27,7 @@
     <string name="mess_goal" tools:ignore="MissingTranslation">Congratulations!</string>
     <string name="mess_over" tools:ignore="MissingTranslation">Game Over!</string>
     <string name="mess_hits" tools:ignore="MissingTranslation">Hits:</string>
+    <string name="mess_error" tools:ignore="MissingTranslation">Error. Please restart app.</string>
 
     <string name="text_help" tools:ignore="MissingTranslation">Tap on the screen to
         create an obstacle pattern. Watch it carefully, remember it!

@@ -10,6 +10,12 @@ enum class ColoredPart(val defaultColor: Int) {
     GOAL(Color.rgb(0, 0xFF, 0x80));
 
     var color = defaultColor
+        set(value) {
+            field = value
+            sRGBColor = androidx.compose.ui.graphics.Color(value)
+        }
+    var sRGBColor = androidx.compose.ui.graphics.Color(defaultColor)
+        private set
 
     fun reset() {
         color = defaultColor

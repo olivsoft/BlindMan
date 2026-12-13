@@ -19,7 +19,8 @@
     <string name="mess_goal">Félicitations!</string>
     <string name="mess_over">Jeu terminé!</string>
     <string name="mess_hits">Touches:</string>
-    
+    <string name="mess_error">Erreur. Redémarrez s.v.p.</string>
+
     <string name="text_help">Tapez sur l\'écran pour créer les obstacles.
             Regardez-les bien, mémorisez-les !
         \n\nTapez de nouveau pour cacher les obstacles. Puis, bougez le joueur vers le but et 

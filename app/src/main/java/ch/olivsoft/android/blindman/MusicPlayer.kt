@@ -61,7 +61,7 @@ class MusicPlayer(
             // No action if no change
             if (value != field) {
                 field = value
-                if (field) play() else stop()
+                if (value) play() else stop()
             }
         }
 

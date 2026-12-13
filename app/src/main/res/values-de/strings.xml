@@ -19,7 +19,8 @@
     <string name="mess_goal">Glückwunsch!</string>
     <string name="mess_over">Aus und vorbei!</string>
     <string name="mess_hits">Zusammenstöße:</string>
-    
+    <string name="mess_error">Fehler. Bitte neu starten.</string>
+
     <string name="text_help">Tippen Sie auf den Schirm, um die Hindernisse anzuzeigen.
             Sehen Sie sich das Spielfeld gut an und merken Sie es sich!
         \n\nTippen Sie nochmals, um die Hindernisse zu verbergen. Beginnen Sie nun,

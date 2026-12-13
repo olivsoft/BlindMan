@@ -55,12 +55,22 @@ class BlindManActivity : AppCompatActivity(), MenuProvider {
         )
     }
 
-    // View model
-    private val bmViewModel: BlindManViewModel by viewModels()
-
-    // Music player and adview
-    private lateinit var mPlayer: MusicPlayer
+    // Activity-wide variables
     private var adView: AdView? = null
+    private val bmViewModel: BlindManViewModel by viewModels()
+    private val mPlayer by lazy {
+        // Lazy constructor because context is not safe before onCreate
+        MusicPlayer(
+            this, R.raw.nervous_cubase, true,
+            object : Player.Listener {
+                override fun onPlayerError(error: PlaybackException) {
+                    bmViewModel.isMusicEnabled = false
+                    Log.e(LOG_TAG, "MusicPlayer error", error)
+                    showDialogFragment(R.id.midi)
+                }
+            }
+        )
+    }
 
     // Lifecycle
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,19 +92,6 @@ class BlindManActivity : AppCompatActivity(), MenuProvider {
         enableEdgeToEdge(
             statusBarStyle = darkBarStyle,
             navigationBarStyle = darkBarStyle
-        )
-
-        // The music player is initialized here because context
-        // and resources are not safe to use before onCreate
-        mPlayer = MusicPlayer(
-            this, R.raw.nervous_cubase, true,
-            object : Player.Listener {
-                override fun onPlayerError(error: PlaybackException) {
-                    bmViewModel.isMusicEnabled = false
-                    Log.e(LOG_TAG, "MusicPlayer error", error)
-                    showDialogFragment(R.id.midi)
-                }
-            }
         )
 
         // Saved preference values (or initially their default values)
